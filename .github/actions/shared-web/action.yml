@@ -1,0 +1,15 @@
+name: Validate and stamp shared web assets
+description: Check pinned modules and stamp web build identity
+inputs:
+  web-root:
+    description: Web asset root relative to checkout
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        WEB_ROOT: ${{ inputs.web-root }}
+      run: |
+        python3 "$GITHUB_ACTION_PATH/../../../tools/sync_shared_web.py" "$GITHUB_WORKSPACE/$WEB_ROOT/shared" --check
+        python3 "$GITHUB_ACTION_PATH/../../../tools/stamp_web.py" "$GITHUB_WORKSPACE/$WEB_ROOT"
