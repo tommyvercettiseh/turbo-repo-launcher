@@ -1,0 +1,48 @@
+name: Sign and describe Android release
+description: Stable signing, APK identity verification and one update.json contract
+inputs:
+  apk:
+    description: Unsigned, non-debuggable APK
+    required: true
+  keystore:
+    description: Base64 of the existing stable keystore
+    required: true
+  store-password:
+    description: Keystore password
+    required: true
+  key-alias:
+    description: Existing signing key alias
+    required: true
+  key-password:
+    description: Signing key password
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Sign release without a debug fallback
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.store-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+        APK_INPUT: ${{ inputs.apk }}
+      run: |
+        set -euo pipefail
+        for name in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+          if [ -z "${!name}" ]; then
+            echo "::error::Missing signing secret: $name. No release produced."
+            exit 1
+          fi
+        done
+        KEY_FILE="$RUNNER_TEMP/turbo-release.jks"
+        trap 'rm -f "$KEY_FILE"' EXIT
+        printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEY_FILE"
+        chmod 600 "$KEY_FILE"
+        BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+        test -n "$BUILD_TOOLS"
+        APP_VERSION="$(tr -d '\r\n ' < VERSION)"
+        mkdir -p dist
+        APK_NAME="${GITHUB_REPOSITORY##*/}-v${APP_VERSION}.apk"
+        "$BUILD_TOOLS/apksigner" sign --ks "$KEY_FILE" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "dist/$APK_NAME" "$APK_INPUT"
+        python3 "$GITHUB_ACTION_PATH/../../../tools/android_release.py" --apk "dist/$APK_NAME" --version "$APP_VERSION" --repository "$GITHUB_REPOSITORY" --aapt "$BUILD_TOOLS/aapt" --apksigner "$BUILD_TOOLS/apksigner"

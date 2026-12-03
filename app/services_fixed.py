@@ -13,8 +13,10 @@ from typing import Any
 
 from .config import DEFAULT_REPO_ROOT, load_settings, save_settings
 from .utils import repo_slug_from_url
+from tools.project_contract import normalize, validate
 
 RUNTIME_STATE: dict[str, subprocess.Popen] = {}
+TEST_RESULTS: dict[str, dict[str, Any]] = {}
 
 
 class RepoService:
@@ -43,7 +45,8 @@ class RepoService:
     @staticmethod
     def read_json(path: Path) -> dict[str, Any]:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(path.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
         except Exception:
             return {}
 
@@ -58,6 +61,7 @@ class RepoService:
         try:
             result["dirty"] = bool(RepoService.run_command(["git", "status", "--short"], path))
             result["git_status"] = "local-changes" if result["dirty"] else "clean"
+            result["head_sha"] = RepoService.run_command(["git", "rev-parse", "HEAD"], path)
             result["last_commit"] = RepoService.run_command(["git", "log", "-1", "--pretty=%s"], path)
             result["last_commit_at"] = RepoService.run_command(["git", "log", "-1", "--pretty=%cI"], path)
             RepoService.run_command(["git", "fetch", "--quiet"], path, timeout=30)
@@ -73,13 +77,31 @@ class RepoService:
     def enrich_repo(entry: dict[str, Any], root: Path) -> dict[str, Any]:
         slug = entry["slug"]
         path = root / slug
-        manifest = RepoService.read_json(path / "turbo-project.json") if path.exists() else {}
+        raw = RepoService.read_json(path / "turbo-project.json") if path.exists() else {}
+        contract_errors = []
+        try:
+            version_file = path / "VERSION"
+            version = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else None
+            manifest = normalize(raw, version) if raw else {}
+            contract_errors = validate(manifest, path) if manifest else ["Projectmanifest ontbreekt"]
+        except (ValueError, OSError) as exc:
+            manifest = {}
+            contract_errors = [str(exc)]
         runtime = manifest.get("runtime") or {}
         deployment = manifest.get("deployment") or {}
         preview = manifest.get("preview") or ""
         info = RepoService.git_info(path)
         running = slug in RUNTIME_STATE and RUNTIME_STATE[slug].poll() is None
         health_url = manifest.get("health_url") or (f"http://127.0.0.1:{runtime.get('port')}{runtime.get('health_path', '/health')}" if runtime.get("port") else "")
+        health = RepoService.health_status(health_url) if running and health_url else "not-checked"
+        test = TEST_RESULTS.get(slug, {})
+        checks = {
+            "project_contract": bool(manifest) and not contract_errors,
+            "git_synchronized": bool(info["sync_checked"] and info["git_status"] == "clean" and info["ahead"] == 0 and not info["has_update"]),
+            "tests_current_commit": bool(test.get("ok") and test.get("head_sha") and test.get("head_sha") == info.get("head_sha")),
+            "deployment_configured": bool(deployment.get("enabled") and deployment.get("provider")),
+            "health_verified": health == "healthy",
+        }
         return {
             **entry,
             **info,
@@ -89,7 +111,7 @@ class RepoService:
             "start_command": runtime.get("start_command") or manifest.get("start_command") or "",
             "preview_url": f"/repo-file/{slug}/{preview}" if preview and (path / preview).exists() else "",
             "health_url": health_url,
-            "health_status": "offline",
+            "health_status": health,
             "default_port": runtime.get("port") or manifest.get("default_port") or "",
             "local_path": str(path),
             "exists": path.exists(),
@@ -98,14 +120,23 @@ class RepoService:
             "is_live": bool(deployment.get("public_url")),
             "public_url": deployment.get("public_url") or "",
             "deployment_provider": deployment.get("provider") or "",
-            "deploy_ready": bool(manifest) and info["sync_checked"] and info["git_status"] == "clean" and info["ahead"] == 0 and not info["has_update"],
-            "deploy_checks": {},
+            "deploy_ready": all(checks.values()),
+            "deploy_checks": checks,
+            "contract_errors": contract_errors,
             "changelog_summary": info.get("last_commit") or "",
             "updated_at": entry.get("updated_at") or info.get("last_commit_at") or "",
             "tags": manifest.get("tags") or entry.get("tags") or [],
             "integrations": manifest.get("integrations") or {},
             "data_mode": (manifest.get("data") or {}).get("mode") or "none",
         }
+
+    @staticmethod
+    def health_status(url: str) -> str:
+        try:
+            with urllib.request.urlopen(url, timeout=3) as response:
+                return "healthy" if 200 <= response.status < 300 else "unhealthy"
+        except (OSError, ValueError):
+            return "unhealthy"
 
     @staticmethod
     def list_repos() -> list[dict[str, Any]]:
@@ -202,6 +233,7 @@ class RepoService:
         if not command:
             raise RuntimeError("Geen testcommando geconfigureerd in turbo-project.json.")
         process = subprocess.run(command, cwd=str(path), shell=isinstance(command, str), capture_output=True, text=True, timeout=300)
+        TEST_RESULTS[slug] = {"ok": process.returncode == 0, "head_sha": repo.get("head_sha")}
         return {"ok": process.returncode == 0, "output": (process.stdout + "\n" + process.stderr).strip()[-5000:]}
 
     @staticmethod
@@ -239,3 +271,4 @@ class RepoService:
     @staticmethod
     def open_vscode(slug: str) -> None:
         subprocess.Popen(["code", RepoService.get_repo(slug)["local_path"]])
+
