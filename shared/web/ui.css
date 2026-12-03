@@ -1,0 +1,8 @@
+/* Shared controls inherit each product's typography and colours. */
+.shared-controls{--control-accent:var(--accent,#7864d5);--control-radius:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.shared-controls button{font:inherit;border:1px solid currentColor;border-radius:var(--control-radius);padding:10px 14px;cursor:pointer;background:transparent;color:inherit;min-height:44px}
+.shared-controls button[data-primary]{background:var(--control-accent);color:#fff;border-color:transparent}
+.shared-controls button:focus-visible{outline:3px solid var(--control-accent);outline-offset:3px}
+.shared-controls button:disabled{opacity:.55;cursor:progress}
+.shared-status{font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){.shared-controls button{transition:opacity .15s,transform .15s}.shared-controls button:active{transform:scale(.98)}}

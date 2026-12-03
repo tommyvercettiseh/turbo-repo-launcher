@@ -46,3 +46,4 @@ runs:
         APK_NAME="${GITHUB_REPOSITORY##*/}-v${APP_VERSION}.apk"
         "$BUILD_TOOLS/apksigner" sign --ks "$KEY_FILE" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --out "dist/$APK_NAME" "$APK_INPUT"
         python3 "$GITHUB_ACTION_PATH/../../../tools/android_release.py" --apk "dist/$APK_NAME" --version "$APP_VERSION" --repository "$GITHUB_REPOSITORY" --aapt "$BUILD_TOOLS/aapt" --apksigner "$BUILD_TOOLS/apksigner"
+        python3 "$GITHUB_ACTION_PATH/../../../tools/release_notes.py"

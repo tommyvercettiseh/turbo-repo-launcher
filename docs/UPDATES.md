@@ -21,3 +21,7 @@ Publiceer de webassets vanuit één bron. Een service worker bewaart een complet
 ## Configuratie
 
 Instellingen en inhoud kunnen als versiegebonden JSON via HTTPS geladen worden. Controleer het schema, grenzen en compatibiliteit voordat de bestaande lokale configuratie wordt vervangen. Bij netwerkfouten blijft de laatst geldige configuratie beschikbaar. Download geen uitvoerbare code als configuratie.
+
+## Gedeelde webmodules
+
+`shared/web` is de bron voor de JSON-back-up, gevalideerde runtimeconfiguratie en basisbediening. De bestanden onder `shared/` in een app zijn gegenereerde, vastgepinde kopieën voor offlinegebruik. Bewerk alleen de bron en voer `tools/sync_shared_web.py <app-webroot>/shared` uit. De gedeelde CI-action controleert de exacte bytes voordat een webbuild wordt gestempeld met VERSION en de echte GitHub-commit. Apps houden een eigen validator voor hun gebruikersgegevens en een eigen uitstraling.
