@@ -1,0 +1,7 @@
+name: Validate Turbo project contract
+description: Check one version source and the shared project manifest
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../../../tools/project_contract.py" check "$GITHUB_WORKSPACE"
